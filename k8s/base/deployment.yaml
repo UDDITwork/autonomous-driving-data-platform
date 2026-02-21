@@ -1,0 +1,98 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ad-platform-api
+  labels:
+    app: ad-platform
+    component: api
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: ad-platform
+      component: api
+  template:
+    metadata:
+      labels:
+        app: ad-platform
+        component: api
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8000"
+        prometheus.io/path: "/metrics"
+    spec:
+      containers:
+        - name: api
+          image: ad-platform-api:latest
+          ports:
+            - containerPort: 8000
+              protocol: TCP
+          env:
+            - name: AD_PLATFORM_AWS_REGION
+              value: "ap-south-1"
+            - name: AD_PLATFORM_LOG_LEVEL
+              value: "INFO"
+          envFrom:
+            - secretRef:
+                name: ad-platform-secrets
+          resources:
+            requests:
+              cpu: "250m"
+              memory: "512Mi"
+            limits:
+              cpu: "1000m"
+              memory: "1Gi"
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8000
+            initialDelaySeconds: 30
+            periodSeconds: 10
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8000
+            initialDelaySeconds: 10
+            periodSeconds: 5
+      serviceAccountName: ad-platform-sa
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: ad-platform-api
+  labels:
+    app: ad-platform
+spec:
+  type: ClusterIP
+  ports:
+    - port: 80
+      targetPort: 8000
+      protocol: TCP
+  selector:
+    app: ad-platform
+    component: api
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: ad-platform-api
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: ad-platform-api
+  minReplicas: 2
+  maxReplicas: 20
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 70
+    - type: Resource
+      resource:
+        name: memory
+        target:
+          type: Utilization
+          averageUtilization: 80
